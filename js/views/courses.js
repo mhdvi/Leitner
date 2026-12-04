@@ -1,7 +1,8 @@
 import { h, icon, confirmDialog, fmt, logo, toast } from '../ui.js';
-import { activeCourse, importData, interfaceLanguage, openCourse, readBackup, requestPersistence, savedCourses, today } from '../store.js';
+import { activeCourse, importData, openCourse, readBackup, requestPersistence, savedCourses, today } from '../store.js';
 import { LANGUAGES, LANGUAGE_CODES, courseId, languageAttrs } from '../languages.js';
-import { changeLanguage, languageName, tr } from '../i18n.js';
+import { languageName, tr } from '../i18n.js';
+import { languagePicker } from '../language-picker.js';
 import { activeWords, bankWords } from '../words.js';
 import { applyTheme } from '../theme.js';
 import { go } from '../router.js';
@@ -10,38 +11,6 @@ const name = (code) => languageName(code, LANGUAGES[code].name);
 
 export function courseLabel({ source, target }) {
   return tr('{target} from {source}', 'یادگیری {target} با {source}', { target: name(target), source: name(source) });
-}
-
-function layoutTop(element) {
-  // Offsets follow the layout while the view's entrance animation moves the visuals.
-  let top = 0;
-  for (let node = element; node; node = node.offsetParent) top += node.offsetTop;
-  return top;
-}
-
-export function languagePicker(onChange) {
-  const current = interfaceLanguage();
-  const picker = h('div.segmented.interface-languages', {
-    role: 'group', dir: 'ltr', 'aria-label': tr('Interface language', 'زبان برنامه'),
-  }, ['en', 'fa', 'it', 'de', 'fr'].map((language) => h('button.seg', {
-    type: 'button', ...languageAttrs(language), 'aria-pressed': String(language === current),
-    'aria-label': LANGUAGES[language].native, title: LANGUAGES[language].native,
-    onclick: (event) => {
-      if (language === current) return;
-      const top = layoutTop(picker) - window.scrollY;
-      if (!changeLanguage(language)) {
-        toast(tr('Could not save the language preference.', 'زبان برنامه ذخیره نشد.'), 'bad');
-        return;
-      }
-      onChange();
-      const selected = document.querySelector('.view:not(.leaving) .interface-languages button[aria-pressed="true"]');
-      if (!selected) return;
-      window.scrollTo(0, layoutTop(selected.closest('.interface-languages')) - top);
-      if (event.detail === 0) selected.focus({ preventScroll: true });
-    },
-  }, h('span.interface-language-name', LANGUAGES[language].native),
-  h('span.interface-language-code', { 'aria-hidden': 'true' }, language === 'fa' ? 'فارسی' : language.toUpperCase()))));
-  return picker;
 }
 
 function header(onChange) {

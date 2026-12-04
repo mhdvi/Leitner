@@ -8,7 +8,8 @@ import { sfx } from '../sfx.js';
 import { applyTheme } from '../theme.js';
 import { go } from '../router.js';
 import { listsSection } from './lists.js';
-import { backupPicker, courseLabel, languagePicker } from './courses.js';
+import { backupPicker, courseLabel } from './courses.js';
+import { languagePicker } from '../language-picker.js';
 import { LANGUAGES, hasOriginalBank } from '../languages.js';
 import { tr } from '../i18n.js';
 
@@ -198,7 +199,7 @@ export function settingsView() {
 
   const appearance = section(
     tr('Appearance', 'ظاهر'),
-    row(tr('Interface language', 'زبان برنامه'), null, languagePicker(() => go('settings', null, { replace: true }))),
+    row(tr('App language', 'زبان برنامه'), null, languagePicker(() => go('settings', null, { replace: true }))),
     row(tr('Theme', 'پوسته'), null, segmented([['auto', tr('System', 'سیستم')], ['light', tr('Light', 'روشن')], ['dark', tr('Dark', 'تیره')]], s().theme, (v) => {
       updateSettings({ theme: v });
       applyTheme(v);

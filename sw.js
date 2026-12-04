@@ -2,7 +2,7 @@
 // Google Fonts are cached the first time they load.
 
 const PREFIX = 'leitner-';
-const VERSION = PREFIX + 'v18';
+const VERSION = PREFIX + 'v19';
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const SHELL = [
   './',
@@ -14,6 +14,7 @@ const SHELL = [
   'js/store.js',
   'js/languages.js',
   'js/i18n.js',
+  'js/language-picker.js',
   'js/data/ui-translations.js',
   'js/leitner.js',
   'js/words.js',
