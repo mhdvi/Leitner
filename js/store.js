@@ -150,8 +150,15 @@ export function removeCourse(source, target) {
   return true;
 }
 
+// The device's first supported language, used until the user chooses one.
+function deviceLanguage() {
+  const preferred = navigator.languages?.length ? navigator.languages : [navigator.language];
+  return preferred.map((tag) => String(tag).slice(0, 2).toLowerCase())
+    .find((code) => LANGUAGE_CODES.includes(code));
+}
+
 export function interfaceLanguage() {
-  return LANGUAGE_CODES.includes(preferences.language) ? preferences.language : 'en';
+  return LANGUAGE_CODES.includes(preferences.language) ? preferences.language : deviceLanguage() || 'en';
 }
 
 export function setInterfaceLanguage(language) {
