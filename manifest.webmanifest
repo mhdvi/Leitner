@@ -1,7 +1,7 @@
 {
   "name": "Leitner Words",
   "short_name": "Leitner",
-  "description": "Learn 6,000 essential IELTS & TOEFL words with the Leitner system. English to Farsi, offline and private.",
+  "description": "Study English, Persian, Italian, German, or French with private, offline Leitner flashcards.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

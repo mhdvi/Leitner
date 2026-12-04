@@ -2,7 +2,8 @@
 // Google Fonts are cached the first time they load.
 
 const PREFIX = 'leitner-';
-const VERSION = PREFIX + 'v5';
+const VERSION = PREFIX + 'v18';
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const SHELL = [
   './',
   'index.html',
@@ -11,9 +12,17 @@ const SHELL = [
   'js/main.js',
   'js/router.js',
   'js/store.js',
+  'js/languages.js',
+  'js/i18n.js',
+  'js/data/ui-translations.js',
   'js/leitner.js',
   'js/words.js',
   'js/data/words.js',
+  'js/data/words-it.js',
+  'js/data/words-de.js',
+  'js/data/words-fr.js',
+  'js/data/starter-words.js',
+  'js/data/expanded-courses.js',
   'js/data/packs/index.js',
   'js/ui.js',
   'js/charts.js',
@@ -22,7 +31,7 @@ const SHELL = [
   'js/theme.js',
   'js/wordlists.js',
   'js/views/lists.js',
-  'js/views/welcome.js',
+  'js/views/courses.js',
   'js/views/home.js',
   'js/views/session.js',
   'js/views/summary.js',
@@ -36,7 +45,8 @@ const SHELL = [
 const FONTS = PREFIX + 'fonts';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  const shell = SHELL.map((url) => new Request(url, { cache: 'reload' }));
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(shell)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -79,18 +89,25 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== location.origin) return;
 
-  // Network first for the page itself so updates arrive; cache first for everything else.
-  if (request.mode === 'navigate') {
+  // Local previews use fresh scripts and styles on reload, with the offline cache as a fallback.
+  const navigation = request.mode === 'navigate';
+  const localAsset = LOCAL_HOSTS.includes(url.hostname) && ['script', 'style'].includes(request.destination);
+  if (navigation || localAsset) {
+    const key = navigation ? 'index.html' : request;
     event.respondWith(
-      fetch(request)
-        .then((res) => {
+      caches.open(VERSION).then(async (cache) => {
+        try {
+          const res = await fetch(request, { cache: 'no-cache' });
           if (res.ok) {
-            const copy = res.clone();
-            caches.open(VERSION).then((c) => c.put('index.html', copy));
+            await cache.put(key, res.clone()).catch(() => {});
           }
           return res;
-        })
-        .catch(() => caches.match('index.html')),
+        } catch (error) {
+          const cached = await cache.match(key);
+          if (cached) return cached;
+          throw error;
+        }
+      }),
     );
     return;
   }
