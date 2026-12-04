@@ -1,6 +1,7 @@
 // Small DOM and motion helpers shared by the views.
 
 import { sfx } from './sfx.js';
+import { interfaceLocale, tr } from './i18n.js';
 
 export const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -74,9 +75,19 @@ export const icons = {
   layers: I('<path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>'),
 };
 
-export const icon = (name, cls = 'icon') => svg(icons[name], cls);
+export function icon(name, cls = 'icon') {
+  const el = svg(icons[name], cls);
+  if (name === 'arrowRight' || name === 'back') el.dataset.icon = 'direction';
+  return el;
+}
 
-export const fmt = (n) => n.toLocaleString('en-US');
+export function logo() {
+  return h('span.logo', { 'aria-hidden': 'true' }, [1, 2, 3, 4, 5].map((i) => h('i', { style: { '--i': i } })));
+}
+
+export const fmt = (n, options) => n.toLocaleString(interfaceLocale(), options);
+export const percent = (n) => fmt(n / 100, { style: 'percent' });
+export const wordCount = (count) => tr(count === 1 ? '{count} word' : '{count} words', '{count} واژه', { count: fmt(count) });
 
 // Animated number from its current value to `to`.
 export function countUp(el, to, { from = Number(el.dataset.value ?? 0), duration = 900, delay = 0, format = fmt } = {}) {
@@ -115,9 +126,13 @@ export function toast(message, kind = 'info') {
 
 export function confirmDialog({ title, body, confirm = 'Confirm', cancel = 'Cancel', danger = false }) {
   return new Promise((resolve) => {
+    let closed = false;
     const close = (result) => {
+      if (closed) return;
+      closed = true;
       sfx.tap();
       overlay.classList.remove('in');
+      overlay.inert = true;
       document.removeEventListener('keydown', onKey, true);
       setTimeout(() => overlay.remove(), 260);
       resolve(result);
@@ -129,6 +144,7 @@ export function confirmDialog({ title, body, confirm = 'Confirm', cancel = 'Canc
       }
     };
     const ok = h('button.btn', { class: danger ? 'danger' : 'primary', onclick: () => close(true) }, confirm);
+    const cancelButton = h('button.btn.ghost', { onclick: () => close(false) }, cancel);
     const overlay = h(
       'div.overlay',
       { onclick: (e) => e.target === overlay && close(false) },
@@ -137,14 +153,15 @@ export function confirmDialog({ title, body, confirm = 'Confirm', cancel = 'Canc
         { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
         h('h2', title),
         body && h('p', body),
-        h('div.dialog-actions', h('button.btn.ghost', { onclick: () => close(false) }, cancel), ok),
+        h('div.dialog-actions', cancelButton, ok),
       ),
     );
     document.body.append(overlay);
     document.addEventListener('keydown', onKey, true);
     requestAnimationFrame(() => {
+      if (closed) return;
       overlay.classList.add('in');
-      ok.focus();
+      (danger ? cancelButton : ok).focus();
     });
   });
 }

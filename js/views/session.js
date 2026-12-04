@@ -1,8 +1,10 @@
-import { h, icon, svg, burst, confirmDialog, reduceMotion, wait } from '../ui.js';
-import { settings, save, markGoal, addSession, dayKey } from '../store.js';
+import { h, icon, svg, burst, confirmDialog, reduceMotion, wait, fmt } from '../ui.js';
+import { getState, settings, save, markGoal, addSession, dayKey } from '../store.js';
 import { answer, boxOf } from '../leitner.js';
-import { buildQuestion, posLabel, LEVEL_TAGS } from '../words.js';
-import { speak, stop as stopSpeech, supported as speechSupported } from '../speech.js';
+import { buildQuestion, posLabel, topicLabel, LEVEL_TAGS } from '../words.js';
+import { canSpeak, onVoices, speak, stop as stopSpeech } from '../speech.js';
+import { languageAttrs } from '../languages.js';
+import { tr } from '../i18n.js';
 import { sfx } from '../sfx.js';
 import { go } from '../router.js';
 
@@ -11,6 +13,7 @@ const RING = 2 * Math.PI * 20;
 export function sessionView(params) {
   if (!params.words?.length) return { redirect: 'home' };
   const s = settings();
+  const { target, source } = getState();
   const words = params.words;
   const results = [];
   const startedAt = Date.now();
@@ -27,17 +30,17 @@ export function sessionView(params) {
     'main.session',
     h(
       'header.session-top',
-      h('button.icon-btn', { 'aria-label': 'End session', onclick: quit }, icon('close')),
+      h('button.icon-btn', { 'aria-label': tr('End session', 'پایان جلسه'), onclick: quit }, icon('close')),
       h('div.progress', { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': words.length }, progressFill),
       progressText,
-      h('span.score', { title: 'Correct answers' }, icon('check'), scoreNum),
+      h('span.score', { title: tr('Correct answers', 'پاسخ‌های درست') }, icon('check'), scoreNum),
     ),
     stage,
     h(
       'footer.session-keys',
-      h('span', h('kbd', '1'), '–', h('kbd', '5'), ' answer'),
-      speechSupported && h('span', h('kbd', 'Space'), ' listen'),
-      h('span', h('kbd', 'Enter'), ' next'),
+      h('span', h('kbd', '1'), '–', h('kbd', '5'), tr(' answer', ' پاسخ')),
+      canSpeak(target) && h('span', h('kbd', tr('Space', 'Space')), tr(' listen', ' شنیدن')),
+      h('span', h('kbd', tr('Enter', 'Enter')), tr(' next', ' بعدی')),
     ),
   );
 
@@ -66,34 +69,49 @@ export function sessionView(params) {
 
   function makeCard(word) {
     const q = buildQuestion(word);
+    const recall = q.options.length < 2;
     const box = boxOf(word);
     let answered = false;
-    let timer = null;
+    let speechTimer;
+    let disposed = false;
 
-    const badgeText = h('span', box ? `Box ${box}` : 'New word');
+    const boxName = (n) => tr('Box {number}', 'جعبهٔ {number}', { number: fmt(n) });
+    const badgeText = h('span', box ? boxName(box) : tr('New word', 'واژهٔ جدید'));
     const badge = h('span.box-badge', { style: { '--c': box ? `var(--box-${box})` : 'var(--text-3)' } }, badgeText);
 
     const ringSvg = svg(
       `<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="ring-bg" cx="24" cy="24" r="20"/><circle class="ring-fg" cx="24" cy="24" r="20" stroke-dasharray="${RING}" stroke-dashoffset="0"/></svg>`,
     );
     const ringFg = ringSvg.querySelector('.ring-fg');
-    const ringNum = h('span.timer-num', String(s.timer));
-    const timerEl = h('div.timer', { role: 'timer', 'aria-label': `${s.timer} seconds` }, ringSvg, ringNum);
+    const ringNum = h('span.timer-num', fmt(s.timer));
+    const timerEl = h('div.timer', { role: 'timer', 'aria-label': tr('{count} seconds', '{count} ثانیه', { count: fmt(s.timer) }) }, ringSvg, ringNum);
 
     const speakBtn = h(
       'button.speak',
-      { 'aria-label': `Pronounce ${word.w}`, onclick: () => say(true), hidden: !speechSupported },
+      { 'aria-label': tr('Pronounce {word}', 'تلفظ {word}', { word: word.w }), onclick: () => say(true), hidden: !canSpeak(target) },
       icon('speaker'),
     );
     const ipa = s.accent === 'uk' ? word.uk : word.us;
     const len = word.w.length;
+    const sourceAudio = h('button.btn.ghost', { hidden: true, onclick: () => {
+      clearTimeout(autoTimer);
+      clearTimeout(speechTimer);
+      speak(word.meaning, { language: source });
+    } }, icon('speaker'), tr('Listen in Persian', 'شنیدن تلفظ فارسی'));
 
-    const optionEls = q.options.map((opt, i) =>
+    const recallAnswer = h('p.recall-meaning', { ...languageAttrs(source), hidden: true }, word.meaning);
+    const recallButtons = h('div.recall-buttons', { hidden: true },
+      h('button.btn.ghost', { onclick: () => choose(-2) }, tr('Still learning', 'یادم نبود')),
+      h('button.btn.primary', { onclick: () => choose(q.answer) }, tr('I knew it', 'یادم بود')),
+    );
+    const revealButton = h('button.btn.ghost', { onclick: reveal }, tr('Show meaning', 'نمایش معنی'));
+
+    const optionEls = recall ? [] : q.options.map((opt, i) =>
       h(
         'button.option',
-        { onclick: () => choose(i), style: { '--i': i }, dir: 'rtl', lang: 'fa' },
+        { onclick: () => choose(i), style: { '--i': i }, ...languageAttrs(source) },
         h('span.opt-key', String(i + 1)),
-        h('span.opt-text', opt.fa),
+        h('span.opt-text', opt.meaning),
         h('span.opt-mark'),
       ),
     );
@@ -104,23 +122,29 @@ export function sessionView(params) {
       h(
         'div.qcard-meta',
         badge,
-        h('span.meta-tags', word.listName || [posLabel(word), LEVEL_TAGS[word.lvl], word.topic].filter(Boolean).join(' · ')),
+        h('span.meta-tags', (word.listPack ? tr(word.listName, word.listName) : word.listName) ||
+          [posLabel(word), tr(LEVEL_TAGS[word.lvl], word.lvl === 'ac' ? 'دانشگاهی' : LEVEL_TAGS[word.lvl]), topicLabel(word)].filter(Boolean).join(' · ')),
         timerEl,
       ),
       h(
         'div.word-block',
-        h('div.word-row', h('h1.word', { class: len > 13 ? 'xlong' : len > 9 ? 'long' : '', lang: 'en' }, word.w), speakBtn),
-        ipa && h('div.ipa', `/${ipa}/`),
+        h('div.word-row', h('h1.word', { class: len > 13 ? 'xlong' : len > 9 ? 'long' : '', ...languageAttrs(target) },
+          word.article && word.gender ? h('span.word-article', { 'data-gender': word.gender }, word.article) : '',
+          word.article && word.gender ? word.lemma : word.w), speakBtn),
+        ipa && h('div.ipa', { dir: 'ltr' }, target === 'fa' ? ipa : `/${ipa}/`),
+        word.extra && h('p.word-extra', languageAttrs(target), target === 'de' && word.pos.includes('n') ? `die ${word.extra}` : word.extra),
       ),
-      h('div.options', { role: 'group', 'aria-label': 'Choose the Farsi meaning' }, optionEls),
+      recall ? h('div.recall-area', revealButton, recallAnswer, recallButtons)
+        : h('div.options', { role: 'group', 'aria-label': tr('Choose the meaning', 'معنی را انتخاب کنید') }, optionEls),
       feedback,
+      sourceAudio,
     );
 
     async function say(manual) {
-      if (!speechSupported) return;
+      if (disposed || !canSpeak(target)) return;
       if (manual) sfx.tap();
       speakBtn.classList.add('speaking');
-      await speak(word.w);
+      await speak(word.say || word.w, { language: target });
       speakBtn.classList.remove('speaking');
     }
 
@@ -139,7 +163,7 @@ export function sessionView(params) {
       const sec = Math.ceil(left / 1000);
       if (sec !== lastSecond) {
         lastSecond = sec;
-        ringNum.textContent = sec;
+        ringNum.textContent = fmt(sec);
         if (sec <= 3 && sec > 0) {
           timerEl.classList.add('urgent');
           timerEl.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
@@ -155,8 +179,17 @@ export function sessionView(params) {
     };
     const stopTimer = () => cancelAnimationFrame(raf);
 
+    function reveal() {
+      if (disposed || answered) return;
+      stopTimer();
+      revealButton.hidden = true;
+      recallAnswer.hidden = false;
+      recallButtons.hidden = false;
+      recallButtons.firstElementChild.focus();
+    }
+
     function choose(i) {
-      if (answered) return;
+      if (answered || disposed) return;
       answered = true;
       stopTimer();
       const correct = i === q.answer;
@@ -165,6 +198,12 @@ export function sessionView(params) {
       save();
       results.push({ word, correct, timedOut, choice: i >= 0 ? q.options[i] : null, ...move, ms: Math.round(elapsed) });
       updateProgress();
+      if (recall) {
+        revealButton.hidden = true;
+        recallButtons.hidden = true;
+        recallAnswer.hidden = false;
+      }
+      sourceAudio.hidden = source !== 'fa' || !canSpeak('fa');
 
       el.classList.add('answered', correct ? 'is-correct' : 'is-wrong');
       optionEls.forEach((b, j) => {
@@ -183,32 +222,37 @@ export function sessionView(params) {
       badge.style.setProperty('--c', `var(--box-${to})`);
       badge.classList.add('moved', to > move.from ? 'up' : 'down');
       badgeText.replaceChildren(
-        move.from ? `Box ${move.from}` : 'New',
+        move.from ? boxName(move.from) : tr('New', 'جدید'),
         icon('arrowRight'),
-        `Box ${to}`,
+        boxName(to),
       );
 
       if (correct) {
         sfx.correct();
-        const r = optionEls[i].getBoundingClientRect();
+        const r = (optionEls[i] || recallAnswer).getBoundingClientRect();
         burst(r.left + r.width / 2, r.top + r.height / 2, { count: 12, spread: 70, colors: ['var(--good)', 'var(--accent)', 'var(--box-2)'] });
         feedback.replaceChildren(h('span.fb.good', icon('check'), randomPraise()));
       } else {
         if (timedOut) {
           sfx.timeout();
           timerEl.classList.add('expired');
-          feedback.replaceChildren(h('span.fb.bad', icon('clock'), "Time's up"));
+          feedback.replaceChildren(h('span.fb.bad', icon('clock'), tr("Time's up", 'وقت تمام شد')));
         } else {
           sfx.wrong();
-          feedback.replaceChildren(h('span.fb.bad', icon('x'), 'Not quite'));
+          feedback.replaceChildren(h('span.fb.bad', icon('x'), tr('Not quite', 'پاسخ نادرست')));
         }
         if (!reduceMotion()) el.animate(shake, { duration: 420, easing: 'ease-out' });
-        if (s.autoSpeak) setTimeout(() => say(false), 500);
+        if (s.autoSpeak) {
+          clearTimeout(speechTimer);
+          speechTimer = setTimeout(() => say(false), 500);
+        }
       }
-      feedback.append(h('button.btn.continue', { onclick: () => advance() }, 'Next', icon('arrowRight')));
+      const nextButton = h('button.btn.continue', { onclick: () => advance() }, tr('Next', 'بعدی'), icon('arrowRight'));
+      feedback.append(nextButton);
+      if (recall || !sourceAudio.hidden) nextButton.focus({ preventScroll: true });
       feedback.classList.add('in');
 
-      autoTimer = setTimeout(advance, correct ? 1100 : 2600);
+      if (sourceAudio.hidden && !recall) autoTimer = setTimeout(advance, correct ? 1100 : 2600);
     }
 
     let autoTimer = 0;
@@ -220,30 +264,40 @@ export function sessionView(params) {
       next();
     }
 
+    function destroy() {
+      disposed = true;
+      stopTimer();
+      clearTimeout(autoTimer);
+      clearTimeout(speechTimer);
+      stopSpeech();
+    }
+
     return {
       el,
       get answered() {
         return answered;
       },
-      choose,
+      chooseOption(i) {
+        if (optionEls[i]) choose(i);
+      },
+      updateVoice() {
+        speakBtn.hidden = !canSpeak(target);
+        sourceAudio.hidden = !answered || source !== 'fa' || !canSpeak('fa');
+      },
       advance,
       say: () => say(true),
       async enter() {
-        if (s.autoSpeak) setTimeout(() => say(false), reduceMotion() ? 0 : 260);
+        if (s.autoSpeak) speechTimer = setTimeout(() => say(false), reduceMotion() ? 0 : 260);
         await wait(reduceMotion() ? 0 : 320);
-        if (!answered && !finished) startTimer();
+        if (!answered && !finished && !disposed && !revealButton.hidden) startTimer();
       },
       leave() {
-        stopTimer();
-        clearTimeout(autoTimer);
+        destroy();
         el.classList.add('leaving');
         el.addEventListener('animationend', () => el.remove(), { once: true });
         setTimeout(() => el.remove(), 700);
       },
-      destroy() {
-        stopTimer();
-        clearTimeout(autoTimer);
-      },
+      destroy,
     };
   }
 
@@ -277,10 +331,11 @@ export function sessionView(params) {
     }
     const pausedCard = card;
     const ok = await confirmDialog({
-      title: 'End this session?',
-      body: `Your ${results.length} answer${results.length === 1 ? ' is' : 's are'} already saved.`,
-      confirm: 'End session',
-      cancel: 'Keep going',
+      title: tr('End this session?', 'جلسه را پایان می‌دهید؟'),
+      body: tr(results.length === 1 ? 'Your answer is already saved.' : 'Your {count} answers are already saved.',
+        '{count} پاسخ شما ذخیره شده است.', { count: fmt(results.length) }),
+      confirm: tr('End session', 'پایان جلسه'),
+      cancel: tr('Keep going', 'ادامهٔ جلسه'),
     });
     if (ok && pausedCard === card) finish();
   }
@@ -290,11 +345,11 @@ export function sessionView(params) {
     if (!card) return;
     if (e.key >= '1' && e.key <= '5' && !card.answered) {
       e.preventDefault();
-      card.choose(Number(e.key) - 1);
-    } else if (e.key === ' ' || e.code === 'Space') {
+      card.chooseOption(Number(e.key) - 1);
+    } else if ((e.key === ' ' || e.code === 'Space') && document.activeElement?.tagName !== 'BUTTON') {
       e.preventDefault();
       card.say();
-    } else if ((e.key === 'Enter' || e.key === 'ArrowRight') && card.answered) {
+    } else if ((e.key === 'Enter' || e.key === 'ArrowRight') && card.answered && document.activeElement?.tagName !== 'BUTTON') {
       e.preventDefault();
       card.advance();
     } else if (e.key === 'Escape') {
@@ -302,6 +357,7 @@ export function sessionView(params) {
     }
   }
 
+  const unsubscribe = onVoices(() => card?.updateVoice());
   return {
     el,
     mount() {
@@ -309,6 +365,7 @@ export function sessionView(params) {
       next();
     },
     unmount() {
+      unsubscribe();
       document.removeEventListener('keydown', onKey);
       card?.destroy();
       stopSpeech();
@@ -327,4 +384,4 @@ const shake = [
 ];
 
 const PRAISE = ['Correct', 'Nice', 'Well done', 'Exactly', 'Spot on', 'Great'];
-const randomPraise = () => PRAISE[Math.floor(Math.random() * PRAISE.length)];
+const randomPraise = () => tr(PRAISE[Math.floor(Math.random() * PRAISE.length)], 'درست است');

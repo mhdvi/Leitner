@@ -1,24 +1,28 @@
-import { getState } from './store.js';
+import { activeCourse, legacyEnglishUser } from './store.js';
 import { register, start } from './router.js';
 import { applyTheme } from './theme.js';
-import { welcomeView } from './views/welcome.js';
+import { applyLanguage } from './i18n.js';
+import { coursesView, newCourseView } from './views/courses.js';
 import { homeView } from './views/home.js';
 import { sessionView } from './views/session.js';
 import { summaryView } from './views/summary.js';
 import { settingsView } from './views/settings.js';
 
 applyTheme();
+applyLanguage();
 
-const needsOnboarding = () => !getState().onboarded;
-const guarded = (view) => (params) => (needsOnboarding() ? { redirect: 'welcome' } : view(params));
+const guarded = (view) => (params) => (activeCourse() ? view(params) : { redirect: 'courses' });
 
-register('welcome', (p) => (needsOnboarding() ? welcomeView(p) : { redirect: 'home' }));
+const startView = legacyEnglishUser && activeCourse() ? 'home' : 'courses';
+register('welcome', () => ({ redirect: startView }));
+register('courses', coursesView);
+register('new-course', newCourseView);
 register('home', guarded(homeView));
 register('session', guarded(sessionView));
 register('summary', guarded(summaryView));
 register('settings', guarded(settingsView));
 
-start(document.getElementById('app'), needsOnboarding() ? 'welcome' : 'home');
+start(document.getElementById('app'), startView);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => {

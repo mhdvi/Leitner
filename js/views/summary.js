@@ -1,7 +1,9 @@
 import { h, icon, svg, countUp, fmt, burst, reduceMotion, wait } from '../ui.js';
-import { settings, streak } from '../store.js';
+import { getState, settings, streak } from '../store.js';
 import { flowChart } from '../charts.js';
-import { speak, supported as speechSupported } from '../speech.js';
+import { canSpeak, speak, stop } from '../speech.js';
+import { languageAttrs } from '../languages.js';
+import { tr } from '../i18n.js';
 import { sfx } from '../sfx.js';
 import { go } from '../router.js';
 
@@ -17,10 +19,14 @@ export function summaryView(params) {
   const missed = results.filter((r) => !r.correct);
   const days = streak();
   const accent = settings().accent;
+  const { source, target } = getState();
 
-  const title = pct === 100 ? 'Flawless' : pct >= 85 ? 'Excellent session' : pct >= 60 ? 'Solid progress' : 'Every miss is a lesson';
+  const title = pct === 100 ? tr('Flawless', 'بی‌نقص') : pct >= 85 ? tr('Excellent session', 'جلسهٔ عالی')
+    : pct >= 60 ? tr('Solid progress', 'پیشرفت خوب') : tr('Every miss is a lesson', 'هر اشتباه فرصتی برای یادگیری است');
   const mins = Math.floor(ms / 60000);
   const secs = Math.round((ms % 60000) / 1000);
+  const time = tr(mins ? '{minutes}m {seconds}s' : '{seconds}s', mins ? '{minutes} دقیقه و {seconds} ثانیه' : '{seconds} ثانیه',
+    { minutes: fmt(mins), seconds: fmt(secs) });
 
   const pctNum = h('span.ring-num', '0');
   const ring = svg(
@@ -34,27 +40,28 @@ export function summaryView(params) {
     'main.summary',
     h(
       'section.card.result',
-      h('div.result-ring', ring, h('div.ring-label', pctNum, h('small', '%'))),
+      h('div.result-ring', ring, h('div.ring-label', pctNum, h('small', tr('%', '٪')))),
       h(
         'div.result-text',
-        h('span.eyebrow', completed ? 'Session complete' : 'Session ended early'),
+        h('span.eyebrow', completed ? tr('Session complete', 'جلسه کامل شد') : tr('Session ended early', 'جلسه ناتمام ماند')),
         h('h1', title),
         h(
           'p.muted',
-          `${fmt(correct)} of ${fmt(n)} correct · ${mins ? `${mins}m ` : ''}${secs}s`,
+          tr('{correct} of {count} correct · {time}', '{correct} پاسخ درست از {count} · {time}',
+            { correct: fmt(correct), count: fmt(n), time }),
         ),
-        days > 0 && completed && h('span.pill.streak', icon('flame'), `${days}-day streak`),
+        days > 0 && completed && h('span.pill.streak', icon('flame'), tr('{count}-day streak', '{count} روز پیاپی', { count: fmt(days) })),
       ),
     ),
     h(
       'section.card',
-      h('header.card-head', h('div', h('h2', 'How your cards moved'), h('p.muted', 'Each dot is a word travelling to its new box.'))),
+      h('header.card-head', h('div', h('h2', tr('How your cards moved', 'جابه‌جایی کارت‌ها')), h('p.muted', tr('Each dot is a word travelling to its new box.', 'هر نقطه واژه‌ای است که به جعبهٔ جدید می‌رود.')))),
       flow,
     ),
-    missed.length &&
+    missed.length > 0 &&
       h(
         'section.card.missed',
-        h('header.card-head', h('div', h('h2', 'Words to revisit'), h('p.muted', 'These are back in Box 1 and will return tomorrow.'))),
+        h('header.card-head', h('div', h('h2', tr('Words to revisit', 'واژه‌های نیازمند مرور')), h('p.muted', tr('These are back in Box 1 and will return tomorrow.', 'این واژه‌ها به جعبهٔ ۱ برگشته‌اند و فردا مرور می‌شوند.')))),
         h(
           'ul.word-list',
           missed.map((r, i) =>
@@ -62,20 +69,20 @@ export function summaryView(params) {
               'li',
               { style: { '--i': i } },
               h(
-                'div.wl-en',
-                h('b', { lang: 'en' }, r.word.w),
-                r.word.us && h('span.ipa', `/${accent === 'uk' ? r.word.uk : r.word.us}/`),
+                'div.wl-term',
+                h('b', languageAttrs(target), r.word.w),
+                r.word.us && h('span.ipa', { dir: 'ltr' }, target === 'fa' ? r.word.us : `/${accent === 'uk' ? r.word.uk : r.word.us}/`),
               ),
-              h('span.wl-fa', { dir: 'rtl', lang: 'fa' }, r.word.fa),
-              speechSupported &&
+              h('span.wl-meaning', languageAttrs(source), r.word.meaning),
+              canSpeak(target) &&
                 h(
                   'button.icon-btn.sm',
                   {
-                    'aria-label': `Pronounce ${r.word.w}`,
+                    'aria-label': tr('Pronounce {word}', 'تلفظ {word}', { word: r.word.w }),
                     onclick: (e) => {
                       const b = e.currentTarget;
                       b.classList.add('speaking');
-                      speak(r.word.w).then(() => b.classList.remove('speaking'));
+                      speak(r.word.say || r.word.w, { language: target }).then(() => b.classList.remove('speaking'));
                     },
                   },
                   icon('speaker'),
@@ -84,7 +91,7 @@ export function summaryView(params) {
           ),
         ),
       ),
-    h('div.summary-actions', h('button.btn.primary.lg', { onclick: () => (sfx.tap(), go('home')) }, 'Done')),
+    h('div.summary-actions', h('button.btn.primary.lg', { onclick: () => (sfx.tap(), go('home')) }, tr('Done', 'تمام'))),
   );
 
   const onKey = (e) => {
@@ -119,6 +126,7 @@ export function summaryView(params) {
       flow.play();
     },
     unmount() {
+      stop();
       document.removeEventListener('keydown', onKey);
     },
   };

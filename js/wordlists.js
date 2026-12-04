@@ -5,6 +5,8 @@
 // An optional last column in slashes or brackets is taken as phonetics: /ˈwɜːrd/ or [wɜːd].
 // Blank lines, lines starting with "#", and a header row ("word, meaning") are ignored.
 
+import { LANGUAGES } from './languages.js';
+
 export const MAX_WORDS = 5000;
 
 const HEADER = /^(word|words|english|term|vocabulary|واژه|کلمه)$/i;
@@ -43,7 +45,7 @@ function separatorOf(line) {
 }
 
 // Returns { words: [[word, meaning, ipa]], skipped: [line numbers], duplicates, truncated }.
-export function parseList(text) {
+export function parseList(text, source = 'fa') {
   const words = [];
   const skipped = [];
   const seen = new Set();
@@ -65,7 +67,7 @@ export function parseList(text) {
     let ipa = '';
     if (rest.length > 1 && PHONETIC.test(rest[rest.length - 1])) ipa = rest.pop().slice(1, -1).trim();
     // Extra columns are further meanings, e.g. "abandon, رها کردن, ترک کردن".
-    const meaning = rest.join('، ').trim();
+    const meaning = rest.join(source === 'fa' ? '، ' : ', ').trim();
     if (!word || !meaning || word.length > 60) {
       skipped.push(i + 1);
       return;
@@ -85,12 +87,12 @@ export function parseList(text) {
 
 // Decodes an uploaded file. Excel on Windows often saves Farsi text as Windows-1256 rather than
 // UTF-8; when UTF-8 decoding produces replacement characters, fall back to that encoding.
-export async function readTextFile(file) {
+export async function readTextFile(file, source = 'fa', target = 'en') {
   const buf = await file.arrayBuffer();
   const utf8 = new TextDecoder('utf-8').decode(buf);
   if (!utf8.includes('�')) return utf8;
   try {
-    return new TextDecoder('windows-1256').decode(buf);
+    return new TextDecoder(source === 'fa' || target === 'fa' ? 'windows-1256' : 'windows-1252').decode(buf);
   } catch {
     return utf8;
   }
@@ -106,7 +108,8 @@ export function toCSV(words) {
   return '﻿' + rows.map((r) => r.map(csvField).join(',')).join('\r\n') + '\r\n';
 }
 
-export function templateCSV() {
+export function templateCSV(source = 'fa', target = 'en') {
+  if (source !== 'fa' || target !== 'en') return toCSV([[LANGUAGES[target].sample, LANGUAGES[source].sample]]);
   return toCSV([
     ['ubiquitous', 'همه‌جا حاضر', 'juːˈbɪkwɪtəs'],
     ['mitigate', 'کاهش دادن، تسکین دادن'],

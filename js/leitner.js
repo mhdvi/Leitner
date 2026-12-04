@@ -4,13 +4,14 @@
 
 import { getState, today, recordAnswer } from './store.js';
 import { LEVELS, activeWords } from './words.js';
+import { interfaceLocale, tr } from './i18n.js';
 
 export const BOXES = 5;
 export const INTERVALS = [0, 1, 2, 4, 8, 16]; // days until next review, indexed by box
 
 export function intervalLabel(box) {
   const d = INTERVALS[box];
-  return d === 1 ? 'Every day' : `Every ${d} days`;
+  return d === 1 ? tr('Every day', 'هر روز') : tr('Every {count} days', 'هر {count} روز', { count: d.toLocaleString(interfaceLocale()) });
 }
 
 // Word counts per box for the words being studied (disabled lists are paused and not counted):

@@ -1,12 +1,14 @@
 // Leitner box charts: the home overview and the animated end-of-session flow.
 
-import { h, icon, fmt, countUp, reduceMotion, wait } from './ui.js';
+import { h, icon, fmt, wordCount, countUp, reduceMotion, wait } from './ui.js';
 import { intervalLabel, INTERVALS } from './leitner.js';
 import { sfx } from './sfx.js';
+import { tr } from './i18n.js';
 
 const TRACK = 150; // px height of a full bar
 
-const short = (b) => (INTERVALS[b] === 1 ? 'Daily' : `${INTERVALS[b]} days`);
+const short = (b) => INTERVALS[b] === 1 ? tr('Daily', 'هر روز') : tr('{count} days', '{count} روز', { count: fmt(INTERVALS[b]) });
+const boxLabel = (b) => tr('Box {number}', 'جعبهٔ {number}', { number: fmt(b) });
 
 function barHeight(count, max) {
   if (!count) return 0;
@@ -20,24 +22,25 @@ export function boxChart(counts, due) {
   const cols = [1, 2, 3, 4, 5].map((b) => {
     const num = h('div.col-count', '0');
     const bar = h('div.col-bar');
-    const dueTag = due[b] ? h('span.col-due', `${fmt(due[b])} due`) : null;
+    const dueTag = due[b] ? h('span.col-due', tr('{count} due', '{count} مرور', { count: fmt(due[b]) })) : null;
     const col = h(
       'div.col',
       {
         style: { '--c': `var(--box-${b})`, '--i': b },
         tabindex: 0,
-        'aria-label': `Box ${b}: ${counts[b]} words, ${due[b]} due today. Reviewed ${intervalLabel(b).toLowerCase()}.`,
+        'aria-label': tr('{box}: {words}, {due} due today. {interval}.', '{box}، {words}، {due} مرور امروز، {interval}.',
+          { box: boxLabel(b), words: wordCount(counts[b]), due: fmt(due[b]), interval: intervalLabel(b) }),
       },
       h(
         'div.col-tip',
-        h('strong', `Box ${b}`),
-        h('span', `${fmt(counts[b])} word${counts[b] === 1 ? '' : 's'}`),
-        h('span', `${fmt(due[b])} due today`),
+        h('strong', boxLabel(b)),
+        h('span', wordCount(counts[b])),
+        h('span', tr('{count} due today', '{count} مرور امروز', { count: fmt(due[b]) })),
         h('span.muted', intervalLabel(b)),
       ),
       num,
       h('div.col-track', bar, !counts[b] && h('div.col-empty')),
-      h('div.col-label', `Box ${b}`),
+      h('div.col-label', boxLabel(b)),
       h('div.col-sub', dueTag || short(b)),
     );
     col._animate = (delay) => {
@@ -49,9 +52,10 @@ export function boxChart(counts, due) {
   const empty = counts.slice(1).every((c) => !c);
   const el = h(
     'div.chart.box-chart',
-    { role: 'group', 'aria-label': 'Words in each Leitner box', class: empty ? 'is-empty' : '' },
+    { role: 'group', 'aria-label': tr('Words in each Leitner box', 'واژه‌های هر جعبهٔ لایتنر'), class: empty ? 'is-empty' : '' },
     cols,
-    empty && h('div.chart-empty', 'Your boxes fill up as you learn.', h('br'), 'Press Start to add your first words.'),
+    empty && h('div.chart-empty', tr('Your boxes fill up as you learn.', 'جعبه‌ها با یادگیری شما پر می‌شوند.'), h('br'),
+      tr('Press Start to add your first words.', 'برای افزودن نخستین واژه‌ها «شروع» را بزنید.')),
   );
   el.animateIn = (base = 150) => cols.forEach((c, i) => c._animate(reduceMotion() ? 0 : base + i * 70));
   return el;
@@ -76,8 +80,8 @@ export function flowChart(before, moves) {
     h('div.col-delta'),
     deckCount,
     h('div.col-track', h('div.deck', h('i'), h('i'), h('i'))),
-    h('div.col-label', 'New'),
-    h('div.col-sub', 'Not started'),
+    h('div.col-label', tr('New', 'جدید')),
+    h('div.col-sub', tr('Not started', 'شروع‌نشده')),
   );
   deck._count = deckCount;
   deck._bar = deck.querySelector('.deck');
@@ -92,7 +96,7 @@ export function flowChart(before, moves) {
       h('div.col-delta'),
       count,
       h('div.col-track', bar),
-      h('div.col-label', `Box ${b}`),
+      h('div.col-label', boxLabel(b)),
       h('div.col-sub', short(b)),
     );
     col._count = count;
@@ -106,9 +110,9 @@ export function flowChart(before, moves) {
   const stay = moves.length - up - down;
   const legend = h(
     'div.flow-legend',
-    h('span.leg.up', icon('arrowUp'), h('b', fmt(up)), ' moved up'),
-    h('span.leg.down', icon('arrowDown'), h('b', fmt(down)), ' back to Box 1'),
-    stay ? h('span.leg.stay', h('i.dot'), h('b', fmt(stay)), ' stayed in Box 5') : null,
+    h('span.leg.up', icon('arrowUp'), h('b', fmt(up)), tr(' moved up', ' کارت به جعبهٔ بالاتر رفت')),
+    h('span.leg.down', icon('arrowDown'), h('b', fmt(down)), tr(' back to Box 1', ' کارت به جعبهٔ ۱ برگشت')),
+    stay ? h('span.leg.stay', h('i.dot'), h('b', fmt(stay)), tr(' stayed in Box 5', ' کارت در جعبهٔ ۵ ماند')) : null,
   );
   const el = h('div.flow', h('div.chart.flow-chart', cols, layer), legend);
 
